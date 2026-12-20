@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#175c4c">
+<title>ДомПлан — дизайн и смета</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{--green:#175c4c;--bg:#f5f3ee;--text:#18302b;--muted:#68766f;--line:#dde3de}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:90px}
+header{position:sticky;top:0;z-index:5;background:var(--green);color:white;padding:14px 16px}
+header small{color:#dce9e4}
+main{max-width:760px;margin:auto;padding:14px}
+h2{font-size:19px;margin:8px 0 12px}
+.card{background:white;border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0;box-shadow:0 2px 8px #18302b08}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.wide{grid-column:1/-1}
+label{display:grid;gap:5px;font-size:13px;color:var(--muted)}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:white;color:var(--text);font:inherit}
+button,.link{border:0;border-radius:10px;padding:10px 13px;background:#e5efea;color:var(--text);font:inherit;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;margin:4px 2px}
+button.primary{background:var(--green);color:white}
+button.danger{background:#f8e7e4;color:#913b32}
+button.small{padding:7px 9px;font-size:13px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.muted{color:var(--muted);font-size:13px}
+.chip{display:inline-block;background:#edf2ee;border-radius:20px;padding:3px 9px;margin:2px;font-size:12px}
+.product,.placed{border-top:1px solid var(--line);padding:12px 0}
+.product:first-child,.placed:first-child{border-top:0}
+.notice{background:#edf4ef;border-radius:10px;padding:10px;margin-top:10px;font-size:13px}
+.notice.warn{background:#fff0e8;color:#8b3d2e}
+.total{font-size:20px;font-weight:800;color:var(--green);padding:10px 0}
+#planCanvas{display:block;width:100%;height:360px;touch-action:none;background:white;border:1px solid var(--line);border-radius:12px}
+.tab{display:none}.tab.active{display:block}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:10;display:grid;grid-template-columns:repeat(4,1fr);background:white;border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav button{margin:0;padding:8px 2px;background:transparent;color:var(--muted);font-size:12px}
+nav button.active{color:var(--green);background:#e8f1ec}
+#toast{position:fixed;left:16px;right:16px;bottom:86px;z-index:20;background:#18302b;color:white;padding:12px;border-radius:12px;text-align:center;opacity:0;pointer-events:none;transition:.2s}
+#toast.show{opacity:1}
+summary{cursor:pointer;font-weight:700}
+@media(max-width:380px){.grid{grid-template-columns:1fr}.wide{grid-column:auto}}
+</style>
+</head>
+<body>
+<header>
+  <b>ДомПлан</b>
+  <div><small>MVP · данные сохраняются только в этом браузере</small></div>
+</header>
+
+<main>
+<section id="tab-projects" class="tab active">
+  <div class="card">
+    <h2>Мой объект</h2>
+    <div class="grid">
+      <label>Объект
+        <select id="propertyType">
+          <option>Квартира</option>
+          <option>Загородный дом</option>
+        </select>
+      </label>
+      <label>Тип объекта
+        <input id="kind" placeholder="Например, 2-комнатная">
+      </label>
+      <label>Общая площадь, м²
+        <input id="area" type="number" min="1" step="1">
+      </label>
+      <label>Стиль
+        <input id="style" placeholder="Например, сканди">
+      </label>
+    </div>
+    <button class="primary" data-act="object">Сохранить параметры</button>
+  </div>
+
+  <h2>Готовые решения</h2>
+  <div id="projectList"></div>
+  <button class="danger" data-act="reset">Сбросить все данные</button>
+</section>
+
+<section id="tab-plan" class="tab">
+  <div class="card">
+    <h2>Размеры комнаты</h2>
+    <div class="grid">
+      <label class="wide">Название
+        <input id="roomName">
+      </label>
+      <label>Ширина, м
+        <input id="roomW" type="number" min="0.1" step="0.1">
+      </label>
+      <label>Длина, м
+        <input id="roomD" type="number" min="0.1" step="0.1">
+      </label>
+    </div>
+    <button class="primary" data-act="room">Применить размеры</button>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <h2>План сверху</h2>
+      <span id="fitBadge" class="chip"></span>
+    </div>
+    <canvas id="planCanvas">Ваш браузер не поддерживает canvas</canvas>
+    <p class="muted">Нажми на предмет, чтобы выбрать его. Перетаскивай пальцем. Пересечения выделяются красным.</p>
+    <div id="warnings"></div>
+  </div>
+
+  <div class="card" id="selection"></div>
+
+  <div class="card">
+    <h2>Предметы в плане</h2>
+    <div id="placed"></div>
+    <div id="furnitureTotal"></div>
+  </div>
+</section>
+
+<section id="tab-catalog" class="tab">
+  <div class="card">
+    <h2>Каталог товаров</h2>
+    <input id="search" type="search" placeholder="Поиск по названию">
+    <p class="muted">Демонстрационные цены нужно проверить и заменить. Ссылки ведут на поиск товара, а не на конкретное предложение.</p>
+    <div id="productList"></div>
+  </div>
+
+  <details class="card">
+    <summary>Добавить свой товар</summary>
+    <form id="productForm">
+      <div class="grid">
+        <label class="wide">Название
+          <input id="pName" required>
+        </label>
+        <label>Ширина, м
+          <input id="pW" type="number" min="0.01" step="0.01" required>
+        </label>
+        <label>Глубина, м
+          <input id="pD" type="number" min="0.01" step="0.01" required>
+        </label>
+        <label>Цена, ₽
+
+          <input id="pPrice" type="number" min="0" step="100" required>
+        </label>
+        <label>Ссылка на товар
+          <input id="pUrl" type="url" placeholder="https://...">
+        </label>
+      </div>
+      <button class="primary" type="submit">Добавить в каталог</button>
+    </form>
+  </details>
+</section>
+
+<section id="tab-estimate" class="tab">
+  <div class="card">
+    <h2>Материалы и работы</h2>
+    <div id="estFields" class="grid"></div>
+    <p class="muted">Расчёт выполняется для текущей комнаты. Из площади стен вычитается указанная площадь окон и дверей.</p>
+  </div>
+  <div class="card">
+    <h2>Смета</h2>
+    <div id="estimateOut"></div>
+    <button class="primary" data-act="copy">Скопировать смету</button>
+  </div>
+</section>
+</main>
+
+<nav>
+  <button data-tab="projects" class="active">Проекты</button>
+  <button data-tab="plan">План</button>
+  <button data-tab="catalog">Товары</button>
+  <button data-tab="estimate">Смета</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
+const KEY='domplan-mvp-v1';
+const money=n=>new Intl.NumberFormat('ru-RU',{
+  style:'currency',currency:'RUB',maximumFractionDigits:0
+}).format(Number(n)||0);
+const num=(v,d=0)=>{const n=Number(v);return Number.isFinite(n)?n:d};
+const fmt=n=>String(Math.round(num(n)*100)/100);
+const clone=o=>JSON.parse(JSON.stringify(o));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>(
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+));
+const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const market=q=>'https://market.yandex.ru/search?text='+encodeURIComponent(q);
+
+function safeUrl(value){
+  if(!value)return '';
+  try{
+    const u=new URL(value);
+    return ['http:','https:'].includes(u.protocol)?u.href:'';
+  }catch(e){return ''}
+}
+
+const CAT=[
+  {id:'sofa',name:'Диван трёхместный',w:2.1,d:.9,price:55990,color:'#789b91',url:market('диван трехместный 210 на 90 см')},
+  {id:'table',name:'Журнальный стол',w:1.2,d:.6,price:12990,color:'#b58b64',url:market('журнальный стол 120 на 60 см')},
+  {id:'wardrobe',name:'Шкаф',w:1.8,d:.6,price:32990,color:'#9a8c7c',url:market('шкаф 180 на 60 см')},
+  {id:'bed',name:'Кровать 160×200',w:1.6,d:2,price:42990,color:'#9b8aa5',url:market('кровать 160 на 200 см')},
+  {id:'desk',name:'Рабочий или обеденный стол',w:1.4,d:.6,price:15990,color:'#b58b64',url:market('стол 140 на 60 см')},
+  {id:'chair',name:'Кресло',w:.8,d:.85,price:18990,color:'#c18472',url:market('кресло 80 на 85 см')},
+  {id:'kitchen',name:'Кухонный модуль',w:2.4,d:.6,price:89990,color:'#7f9295',url:market('кухонный модуль 240 на 60 см')},
+  {id:'tv',name:'ТВ-тумба',w:1.8,d:.4,price:16990,color:'#8d7965',url:market('тумба под телевизор 180 на 40 см')}
+];
+
+const PROJECTS=[
+  {
+    id:'p1',title:'Сканди-студия',type:'Квартира',kind:'Студия',area:38,
+    style:'Скандинавский',budget:280000,roomName:'Гостиная',
+    room:{w:4.2,d:3.6,h:2.7},
+    desc:'Светлая мебель, компактное хранение и небольшая зона отдыха.',
+    items:[['sofa',.3,.2,0],['table',2.7,.3,0],['chair',.3,2.3,0],['wardrobe',2.2,2.9,0]]
+  },
+  {
+    id:'p2',title:'Современная гостиная',type:'Квартира',kind:'2-комнатная',area:64,
+    style:'Современный',budget:520000,roomName:'Гостиная',
+    room:{w:5.2,d:4.1,h:2.7},
+    desc:'Диван, ТВ-зона, шкаф и отдельное кресло для чтения.',
+    items:[['sofa',.3,.3,0],['wardrobe',3.1,.2,0],['table',1.6,1.6,0],['chair',4,2,0],['tv',.3,3.6,0]]
+  },
+  {
+    id:'p3',title:'Гостиная загородного дома',type:'Загородный дом',kind:'Одноэтажный дом',area:120,
+    style:'Натуральный',budget:890000,roomName:'Общая комната',
+    room:{w:6,d:4.5,h:3},
+    desc:'Просторная общая зона с кухонным модулем и обеденным столом.',
+    items:[['kitchen',.3,.2,0],['desk',3.2,.2,0],['sofa',.3,2.8,0],['chair',3,2.8,0],['wardrobe',4,3.7,0]]
+  }
+];
+
+const DEFAULT={
+  propertyType:'Квартира',kind:'2-комнатная',area:64,
+  style:'Современный',projectId:'p2',
+  room:{name:'Гостиная',w:5.2,d:4.1},
+  items:[],custom:[],
+  est:{
+    height:2.7,openings:8,floorCoverage:2.5,packPrice:1800,
+    paintCoverage:10,paintPrice:900,coats:2,waste:10,
+    floorWork:700,wallWork:450,delivery:3000,reserve:10
+  }
+};
+
+function loadState(){
+  try{
+    const s=JSON.parse(localStorage.getItem(KEY))||{};
+    return {
+      ...clone(DEFAULT),...s,
+      room:{...DEFAULT.room,...(s.room||{})},
+      est:{...DEFAULT.est,...(s.est||{})},
+      items:Array.isArray(s.items)?s.items:[],
+      custom:Array.isArray(s.custom)?s.custom:[]
+    };
+  }catch(e){return clone(DEFAULT)}
+}
+
+let state=loadState();
+let selected=null;
+let drag=null;
+let view={s:1,x:0,y:0};
+let toastTimer;
+
+function toast(text){
+  const el=$('#toast');
+  el.textContent=text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>el.classList.remove('show'),2800);
+}
+
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(state))}
+  catch(e){toast('Браузер не позволил сохранить данные')}
+}
+
+function allProducts(){return CAT.concat(state.custom)}
+function getProduct(id){return allProducts().find(p=>p.id===id)}
+
+function newItem(p,x=0,y=0,rot=0){
+  return {
+    uid:uid('i'),name:p.name,w:num(p.w),d:num(p.d),
+    price:num(p.price),url:p.url||'',color:p.color||'#8ca69d',
+    x:num(x),y:num(y),rot:num(rot)
+  };
+}
+
+function rect(it){
+  return it.rot%180
+    ?{x:num(it.x),y:num(it.y),w:num(it.d),d:num(it.w)}
+    :{x:num(it.x),y:num(it.y),w:num(it.w),d:num(it.d)};
+}
+
+function overlap(a,b){
+  const A=rect(a),B=rect(b);
+  return A.x<B.x+B.w && A.x+A.w>B.x && A.y<B.y+B.d && A.y+A.d>B.y;
+}
+
+function outside(it){
+  const r=rect(it),room=state.room;
+  return r.x<-.01 || r.y<-.01 ||
+    r.x+r.w>num(room.w)+.01 || r.y+r.d>num(room.d)+.01;
+}
+
+function itemBad(it){
+  return outside(it)||state.items.some(o=>o.uid!==it.uid&&overlap(it,o));
+}
+
+function warnings(){
+  const result=[];
+  state.items.forEach(it=>{
+    if(outside(it))result.push(`«${it.name}» выходит за границы комнаты или слишком большой.`);
+  });
+  for(let i=0;i<state.items.length;i++){
+    for(let j=i+1;j<state.items.length;j++){
+      if(overlap(state.items[i],state.items[j])){
+        result.push(`«${state.items[i].name}» и «${state.items[j].name}» пересекаются.`);
+      }
+    }
+  }
+  return result;
+}
+
+function fitInside(it){
+  const r=rect(it);
+  it.x=Math.min(Math.max(0,num(it.x)),Math.max(0,num(state.room.w)-r.w));
+  it.y=Math.min(Math.max(0,num(it.y)),Math.max(0,num(state.room.d)-r.d));
+}
+
+function furnitureTotal(){
+  return state.items.reduce((sum,it)=>sum+num(it.price),0);
+}
+
+function renderProjects(){
+  $('#projectList').innerHTML=PROJECTS.map(p=>`
+    <article class="card">
+      <h2>${esc(p.title)}</h2>
+      <div>
+        <span class="chip">${esc(p.type)}</span>
+        <span class="chip">${esc(p.kind)}</span>
+        <span class="chip">${p.area} м²</span>
+        <span class="chip">${esc(p.style)}</span>
+      </div>
+      <p>${esc(p.desc)}</p>
+      <p class="muted">Комната: ${p.room.w} × ${p.room.d} м.<br>
+      Демонстрационный бюджет: ${money(p.budget)}</p>
+      <button class="primary" data-act="open" data-id="${p.id}">Открыть проект</button>
+    </article>
+  `).join('');
+}
+
+function renderCatalog(){
+  const q=$('#search').value.trim().toLowerCase();
+  const products=allProducts().filter(p=>p.name.toLowerCase().includes(q));
+  $('#productList').innerHTML=products.length?products.map(p=>{
+    const url=safeUrl(p.url);
+    return `<div class="product">
+      <b>${esc(p.name)}</b>
+      ${state.custom.includes(p)?'<span class="chip">Свой товар</span>':''}
+      <div class="muted">${fmt(p.w)} × ${fmt(p.d)} м · ${money(p.price)}</div>
+      ${url?`<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Открыть магазин/поиск</a>`:''}
+      <button class="primary" data-act="add" data-id="${esc(p.id)}">+ В план</button>
+    </div>`;
+  }).join(''):'<p class="muted">Ничего не найдено.</p>';
+}
+
+function renderPlanInfo(){
+  const list=state.items;
+  const total=furnitureTotal();
+  const warns=warnings();
+
+  $('#fitBadge').textContent=warns.length?'Есть замечания':'Габариты проверены';
+  $('#warnings').innerHTML=warns.length
+    ?`<div class="notice warn">${warns.slice(0,6).map(esc).join('<br>')}</div>`
+    :'<div class="notice">Предметы помещаются по габаритам и не пересекаются. Проходы, двери и эргономику программа пока не проверяет.</div>';
+
+  $('#placed').innerHTML=list.length?list.map(it=>`
+    <div class="placed">
+      <b>${esc(it.name)}</b>
+      <div class="muted">${fmt(it.w)} × ${fmt(it.d)} м · ${money(it.price)}</div>
+      <button class="small" data-act="select" data-id="${it.uid}">Выбрать</button>
+      <button class="small danger" data-act="del" data-id="${it.uid}">Удалить</button>
+    </div>
+  `).join(''):'<p class="muted">Пока пусто. Добавь предмет из каталога.</p>';
+
+  $('#furnitureTotal').innerHTML=`<div class="total">Мебель: ${money(total)}</div>`;
+
+  const it=list.find(x=>x.uid===selected);
+  if(!it){
+    $('#selection').innerHTML='<span class="muted">Выбери предмет на плане, чтобы повернуть его, удалить или изменить цену.</span>';
+    return;
+  }
+  const url=safeUrl(it.url);
+  $('#selection').innerHTML=`
+    <h2>Выбранный предмет</h2>
+    <b>${esc(it.name)}</b>
+    <div class="grid">
+      <label class="wide">Цена, ₽
+        <input id="selPrice" data-uid="${it.uid}" type="number" min="0" step="100" value="${num(it.price)}">
+      </label>
+    </div>
+    <button data-act="rotate" data-id="${it.uid}">Повернуть на 90°</button>
+    <button class="danger" data-act="del" data-id="${it.uid}">Удалить</button>
+    ${url?`<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Открыть товар</a>`:''}
+  `;
+}
+
+const EST_FIELDS=[
+  ['height','Высота стен, м',.1],
+  ['openings','Окна и двери, м²',1],
+  ['floorCoverage','Покрытие 1 упаковки пола, м²',.1],
+  ['packPrice','Цена упаковки пола, ₽',1],
+  ['paintCoverage','Покрытие 1 л краски за слой, м²',.1],
+  ['paintPrice','Цена 1 л краски, ₽',1],
+  ['coats','Количество слоёв краски',1],
+  ['waste','Запас на подрезку и расход, %',1],
+  ['floorWork','Работа по полу, ₽/м²',1],
+  ['wallWork','Работа по стенам, ₽/м²',1],
+  ['delivery','Доставка, ₽',1],
+  ['reserve','Резерв на непредвиденное, %',1]
+];
+
+function renderEstimateFields(){
+  $('#estFields').innerHTML=EST_FIELDS.map(([key,label,step])=>`
+    <label>${esc(label)}
+      <input data-est="${key}" type="number" min="0" step="${step}" value="${num(state.est[key])}">
+    </label>
+  `).join('');
+}
+
+function calc(){
+  const e=state.est,r=state.room;
+  const floor=Math.max(0,num(r.w)*num(r.d));
+  const walls=Math.max(0,2*(num(r.w)+num(r.d))*num(e.height)-num(e.openings));
+  const waste=1+Math.max(0,num(e.waste))/100;
+
+  const packs=num(e.floorCoverage)>0
+    ?Math.ceil(floor*waste/num(e.floorCoverage)):0;
+  const liters=num(e.paintCoverage)>0
+    ?Math.ceil(walls*Math.max(0,num(e.coats))*waste/num(e.paintCoverage)):0;
+
+  const floorMaterial=packs*num(e.packPrice);
+  const paintMaterial=liters*num(e.paintPrice);
+  const materials=floorMaterial+paintMaterial;
+  const work=floor*num(e.floorWork)+walls*num(e.wallWork);
+  const beforeReserve=materials+work+num(e.delivery);
+  const reserve=beforeReserve*Math.max(0,num(e.reserve))/100;
+  const repair=beforeReserve+reserve;
+  const furniture=furnitureTotal();
+
+  return {
+    floor,walls,packs,liters,floorMaterial,paintMaterial,
+    materials,work,delivery:num(e.delivery),reserve,repair,furniture,
+    total:repair+furniture
+  };
+}
+
+function renderEstimateOut(){
+  const c=calc();
+  $('#estimateOut').innerHTML=`
+    <div class="row"><span>Площадь пола</span><b>${c.floor.toFixed(1)} м²</b></div>
+    <div class="row"><span>Площадь стен за вычетом проёмов</span><b>${c.walls.toFixed(1)} м²</b></div>
+    <div class="row"><span>Упаковок покрытия для пола</span><b>${c.packs}</b></div>
+    <div class="row"><span>Краски с учётом слоёв и запаса</span><b>${c.liters} л</b></div>
+    <hr>
+    <div class="row"><span>Материалы</span><b>${money(c.materials)}</b></div>
+    <div class="row"><span>Работы</span><b>${money(c.work)}</b></div>
+    <div class="row"><span>Доставка</span><b>${money(c.delivery)}</b></div>
+    <div class="row"><span>Резерв</span><b>${money(c.reserve)}</b></div>
+    <div class="total">Ремонт: ${money(c.repair)}</div>
+    <div class="row"><span>Мебель и предметы</span><b>${money(c.furniture)}</b></div>
+    <div class="total">Общий итог: ${money(c.total)}</div>
+    <p class="muted">В расчёт включены только покрытие пола и окраска стен. Потолок, демонтаж, электрика, сантехника, двери и другие работы здесь не учтены. Количество округляется вверх до целой упаковки или литра.</p>
+  `;
+}
+
+function renderAll(){
+  $('#propertyType').value=state.propertyType;
+  $('#kind').value=state.kind;
+  $('#area').value=state.area;
+  $('#style').value=state.style;
+  $('#roomName').value=state.room.name;
+  $('#roomW').value=state.room.w;
+  $('#roomD').value=state.room.d;
+  renderProjects();
+  renderCatalog();
+  renderPlanInfo();
+  renderEstimateFields();
+  renderEstimateOut();
+}
+
+function showTab(id){
+  $$('.tab').forEach(el=>el.classList.toggle('active',el.id==='tab-'+id));
+  $$('nav button').forEach(el=>el.classList.toggle('active',el.dataset.tab===id));
+  if(id==='catalog')renderCatalog();
+  if(id==='estimate')renderEstimateOut();
+  if(id==='plan'){
+    renderPlanInfo();
+    requestAnimationFrame(drawPlan);
+  }
+}
+
+function openProject(id){
+  const p=PROJECTS.find(x=>x.id===id);
+  if(!p)return;
+  state.propertyType=p.type;
+  state.kind=p.kind;
+  state.area=p.area;
+  state.style=p.style;
+  state.projectId=p.id;
+  state.room={name:p.roomName,w:p.room.w,d:p.room.d};
+  state.est.height=p.room.h||2.7;
+  state.items=p.items.map(a=>newItem(getProduct(a[0]),a[1],a[2],a[3]));
+  selected=null;
+  save();
+  renderAll();
+  showTab('plan');
+  toast('Демо-проект загружен. Проверь размеры, товары и цены.');
+}
+
+function addProduct(id){
+  const p=getProduct(id);
+  if(!p)return;
+  const it=newItem(p);
+  const size=rect(it);
+  let placed=false;
+
+  for(let y=0;y<=num(state.room.d)-size.d+.001&&!placed;y+=.25){
+    for(let x=0;x<=num(state.room.w)-size.w+.001;x+=.25){
+      it.x=x;it.y=y;
+      if(!state.items.some(o=>overlap(it,o))){
+        placed=true;
+        break;
+      }
+    }
+  }
+  if(!placed){it.x=0;it.y=0}
+
+  state.items.push(it);
+  selected=it.uid;
+  save();
+  showTab('plan');
+  toast(placed
+    ?'Предмет добавлен. Проверь его положение и цену.'
+    :'Свободное место не найдено или предмет слишком большой. Красным показаны проблемы.');
+}
+
+function deleteItem(id){
+  state.items=state.items.filter(it=>it.uid!==id);
+  if(selected===id)selected=null;
+  save();
+  renderPlanInfo();
+  renderEstimateOut();
+  drawPlan();
+}
+
+function rotateItem(id){
+  const it=state.items.find(x=>x.uid===id);
+  if(!it)return;
+  it.rot=(num(it.rot)+90)%360;
+  fitInside(it);
+  save();
+  renderPlanInfo();
+  drawPlan();
+}
+
+function applyRoom(){
+  const w=num($('#roomW').value),d=num($('#roomD').value);
+  if(w<=0||d<=0||w>100||d>100){
+    toast('Укажи корректные ширину и длину комнаты');
+    return;
+  }
+  state.room={
+    name:$('#roomName').value.trim()||'Комната',
+    w,d
+  };
+  state.items.forEach(fitInside);
+  save();
+  renderAll();
+  showTab('plan');
+  toast('Размеры комнаты обновлены');
+}
+
+function applyObject(){
+  state.propertyType=$('#propertyType').value;
+  state.kind=$('#kind').value.trim()||'Не указан';
+  state.area=Math.max(0,num($('#area').value));
+  state.style=$('#style').value.trim()||'Не указан';
+  save();
+  toast('Параметры объекта сохранены');
+}
+
+function estimateText(){
+  const c=calc();
+  return `ДомПлан — предварительная смета
+Объект: ${state.propertyType}, ${state.kind}, ${state.area} м²
+Комната: ${state.room.name}, ${state.room.w} × ${state.room.d} м
+Площадь пола: ${c.floor.toFixed(1)} м²
+Площадь стен: ${c.walls.toFixed(1)} м²
+Материалы: ${money(c.materials)}
+Работы: ${money(c.work)}
+Доставка: ${money(c.delivery)}
+Резерв: ${money(c.reserve)}
+Ремонт: ${money(c.repair)}
+Мебель: ${money(c.furniture)}
+ОБЩИЙ ИТОГ: ${money(c.total)}
+
+Это предварительный расчёт. Цены, количество материалов и стоимость работ необходимо проверить.`;
+}
+
+function copyText(text){
+  if(navigator.clipboard&&window.isSecureContext){
+    navigator.clipboard.writeText(text).then(()=>toast('Смета скопирована')).catch(()=>fallbackCopy(text));
+  }else fallbackCopy(text);
+}
+
+function fallbackCopy(text){
+  const ta=document.createElement('textarea');
+  ta.value=text;
+  document.body.appendChild(ta);
+  ta.select();
+  try{
+    document.execCommand('copy');
+    toast('Смета скопирована');
+  }catch(e){toast('Не удалось скопировать')}
+  ta.remove();
+}
+
+/* Рисование и перетаскивание плана */
+function drawPlan(){
+  const canvas=$('#planCanvas');
+  const W=canvas.clientWidth;
+  if(!W)return;
+  const H=canvas.clientHeight||360;
+  const dpr=window.devicePixelRatio||1;
+
+  canvas.width=Math.round(W*dpr);
+  canvas.height=Math.round(H*dpr);
+  const ctx=canvas.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#fff';
+  ctx.fillRect(0,0,W,H);
+
+  const room=state.room;
+  view.s=Math.max(.001,Math.min((W-34)/num(room.w),(H-34)/num(room.d)));
+  view.x=(W-num(room.w)*view.s)/2;
+  view.y=(H-num(room.d)*view.s)/2;
+
+  const rw=num(room.w)*view.s,rh=num(room.d)*view.s;
+  ctx.fillStyle='#f5efe5';
+  ctx.fillRect(view.x,view.y,rw,rh);
+
+  ctx.strokeStyle='#e2d8c9';
+  ctx.lineWidth=1;
+  for(let x=1;x<num(room.w);x++){
+    ctx.beginPath();
+    ctx.moveTo(view.x+x*view.s,view.y);
+    ctx.lineTo(view.x+x*view.s,view.y+rh);
+    ctx.stroke();
+  }
+  for(let y=1;y<num(room.d);y++){
+    ctx.beginPath();
+    ctx.moveTo(view.x,view.y+y*view.s);
+    ctx.lineTo(view.x+rw,view.y+y*view.s);
+    ctx.stroke();
+  }
+
+  state.items.forEach(it=>{
+    const r=rect(it);
+    const x=view.x+r.x*view.s;
+    const y=view.y+r.y*view.s;
+    const w=r.w*view.s;
+    const h=r.d*view.s;
+
+    ctx.fillStyle=itemBad(it)?'#d96555':it.color;
+    ctx.fillRect(x,y,w,h);
+    ctx.strokeStyle=it.uid===selected?'#102d26':'#ffffff';
+    ctx.lineWidth=it.uid===selected?3:1;
+    ctx.strokeRect(x,y,w,h);
+
+    ctx.fillStyle='#fff';
+    ctx.font='11px system-ui';
+    ctx.fillText(it.name,x+4,y+15,Math.max(0,w-8));
+    if(h>34){
+      ctx.fillText(`${fmt(r.w)}×${fmt(r.d)} м`,x+4,y+30,Math.max(0,w-8));
+    }
+  });
+
+  ctx.strokeStyle='#18302b';
+  ctx.lineWidth=4;
+  ctx.strokeRect(view.x,view.y,rw,rh);
+  ctx.fillStyle='#53645d';
+  ctx.font='12px system-ui';
+  ctx.fillText(`${room.w} × ${room.d} м`,view.x,Math.min(H-5,view.y+rh+18));
+}
+
+function roomPoint(e){
+  const b=$('#planCanvas').getBoundingClientRect();
+  return {
+    x:(e.clientX-b.left-view.x)/view.s,
+    y:(e.clientY-b.top-view.y)/view.s
+  };
+}
+
+const canvas=$('#planCanvas');
+
+canvas.addEventListener('pointerdown',e=>{
+  const p=roomPoint(e);
+  const it=[...state.items].reverse().find(item=>{
+    const r=rect(item);
+    return p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.d;
+  });
+
+  selected=it?it.uid:null;
+  if(it){
+    drag={id:it.uid,dx:p.x-num(it.x),dy:p.y-num(it.y)};
+    canvas.setPointerCapture(e.pointerId);
+  }
+  renderPlanInfo();
+  drawPlan();
+  e.preventDefault();
+});
+
+canvas.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  const it=state.items.find(x=>x.uid===drag.id);
+  if(!it)return;
+  const p=roomPoint(e);
+  it.x=p.x-drag.dx;
+  it.y=p.y-drag.dy;
+  fitInside(it);
+  drawPlan();
+  e.preventDefault();
+});
+
+function endDrag(){
+  if(!drag)return;
+  drag=null;
+  save();
+  renderPlanInfo();
+}
+canvas.addEventListener('pointerup',endDrag);
+canvas.addEventListener('pointercancel',endDrag);
+window.addEventListener('resize',drawPlan);
+
+/* Общие обработчики */
+document.addEventListener('click',e=>{
+  const tab=e.target.closest('[data-tab]');
+  if(tab){showTab(tab.dataset.tab);return}
+
+  const b=e.target.closest('button[data-act]');
+  if(!b)return;
+  const act=b.dataset.act,id=b.dataset.id;
+
+  if(act==='open')openProject(id);
+  if(act==='add')addProduct(id);
+  if(act==='del')deleteItem(id);
+  if(act==='rotate')rotateItem(id);
+  if(act==='select'){
+    selected=id;
+    renderPlanInfo();
+    drawPlan();
+  }
+  if(act==='room')applyRoom();
+  if(act==='object')applyObject();
+  if(act==='copy')copyText(estimateText());
+  if(act==='reset'){
+    if(confirm('Удалить все изменения и вернуть демонстрационные настройки?')){
+      state=clone(DEFAULT);
+      selected=null;
+      save();
+      renderAll();
+      showTab('projects');
+      toast('Данные сброшены');
+    }
+  }
+});
+
+document.addEventListener('input',e=>{
+  if(e.target.id==='search')renderCatalog();
+  if(e.target.dataset.est){
+    state.est[e.target.dataset.est]=num(e.target.value);
+    save();
+    renderEstimateOut();
+  }
+});
+
+document.addEventListener('change',e=>{
+  if(e.target.id==='selPrice'){
+    const it=state.items.find(x=>x.uid===e.target.dataset.uid);
+    if(it){
+      it.price=Math.max(0,num(e.target.value));
+      save();
+      renderPlanInfo();
+      renderEstimateOut();
+    }
+  }
+});
+
+$('#productForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const name=$('#pName').value.trim();
+  const w=num($('#pW').value),d=num($('#pD').value);
+  const price=num($('#pPrice').value);
+  const rawUrl=$('#pUrl').value.trim();
+  const url=safeUrl(rawUrl);
+
+  if(!name||w<=0||d<=0||price<0){
+    toast('Проверь название, размеры и цену');
+    return;
+  }
+  if(rawUrl&&!url){
+    toast('Ссылка должна начинаться с http:// или https://');
+    return;
+  }
+
+  state.custom.push({
+    id:uid('c'),name,w,d,price,url,color:'#9b8c7c'
+  });
+  save();
+  e.target.reset();
+  renderCatalog();
+  toast('Товар добавлен в каталог');
+});
+
+renderAll();
+showTab('projects');
+
+if('serviceWorker' in navigator&&location.protocol==='https:'){
+  window.addEventListener('load',()=>{
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
